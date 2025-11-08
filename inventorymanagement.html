@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Inventory Management — Add / Update / Delete</title>
+<style>
+  :root{
+    --bg:#f6f8fb; --card:#fff; --muted:#6b7280; --accent:#2563eb;
+    --danger:#ef4444; --success:#16a34a; --glass: rgba(255,255,255,0.6);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  body{ margin:0; background:var(--bg); color:#111; }
+  .container{ max-width:1100px; margin:28px auto; padding:18px; }
+  header{ display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+  h1{ margin:0; font-size:20px; }
+  .grid{ display:grid; grid-template-columns: 1fr 420px; gap:18px; }
+  @media (max-width:900px){ .grid{ grid-template-columns: 1fr; } }
+  .card{ background:var(--card); border-radius:12px; padding:16px; box-shadow:0 6px 20px rgba(20,20,50,0.06); }
+  form .row{ display:flex; gap:12px; margin-bottom:10px; }
+  label{ font-size:12px; color:var(--muted); display:block; margin-bottom:6px; }
+  input[type=text], input[type=number], select, textarea{
+    width:100%; padding:10px 12px; border:1px solid #e6e9ef; border-radius:8px; font-size:14px;
+    background:linear-gradient(180deg, rgba(255,255,255,0.9), rgba(250,250,252,0.9));
+  }
+  textarea{ min-height:72px; resize:vertical; }
+  .btn{ display:inline-flex; align-items:center; gap:8px; padding:10px 12px; border-radius:10px; cursor:pointer; border:0; font-weight:600; }
+  .btn-primary{ background:var(--accent); color:#fff; }
+  .btn-ghost{ background:transparent; color:var(--accent); border:1px solid rgba(37,99,235,0.12); }
+  .btn-danger{ background:var(--danger); color:#fff; }
+  .small{ font-size:13px; color:var(--muted); }
+  .muted{ color:var(--muted); font-size:13px; }
+  table{ width:100%; border-collapse:collapse; font-size:13px; }
+  th,td{ padding:8px 10px; text-align:left; border-bottom:1px solid #f1f3f5; }
+  th{ font-weight:700; color:var(--muted); font-size:12px; }
+  .actions{ display:flex; gap:8px; }
+  .pill{ display:inline-block; padding:6px 8px; border-radius:999px; font-size:12px; background:#f3f4f6; color:#111; }
+  .log{ max-height:160px; overflow:auto; padding:8px; background:#f9fafb; border-radius:8px; font-size:13px; }
+  .toast{ margin-top:8px; padding:10px; border-radius:8px; }
+  .hidden{ display:none; }
+  .searchRow{ display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+  .flex{ display:flex; gap:8px; align-items:center; }
+  .center{ display:flex; align-items:center; justify-content:center; gap:8px; }
+  .note{ font-size:12px; color:var(--muted); margin-top:8px; }
+  .footer-actions{ display:flex; gap:8px; justify-content:flex-end; margin-top:10px; }
+  .table-wrap{ overflow:auto; max-height:420px; }
+  .sku-duplicate{ color:var(--danger); font-size:12px; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>Inventory Management — Add / Update / Delete</h1>
+    <div class="small muted">Client-side demo • Stores data in browser (localStorage)</div>
+  </header>
+
+  <div class="grid">
+    <!-- Left: Inventory list + search -->
+    <div>
+      <div class="card">
+        <div class="searchRow">
+          <input id="search" placeholder="Search by name, SKU, category or supplier" style="flex:1;padding:10px;border-radius:8px;border:1px solid #e6e9ef" />
+          <button id="exportBtn" class="btn btn-ghost">Export JSON</button>
+          <input id="importFile" type="file" accept="application/json" style="display:none" />
+          <button id="importBtn" class="btn">Import</button>
+        </div>
+
+        <div style="margin-bottom:8px" class="muted">Inventory</div>
+        <div class="table-wrap">
+          <table aria-describedby="inventory-table">
+            <thead>
+              <tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Location</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="inventoryTable">
+              <!-- rows via JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <div class="footer-actions" style="margin-top:12px">
+          <button id="clearAll" class="btn" title="Clear all local data">Clear All (local)</button>
+          <div class="pill" id="countPill">0 items</div>
+        </div>
+      </div>
+
+      <div style="height:12px"></div>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px">
+          <div style="font-weight:700">Activity Audit (last actions)</div>
+          <div class="small muted">Persistent log in browser</div>
+        </div>
+        <div id="auditLog" class="log"></div>
+        <div class="note">Audit includes add, update, delete events with timestamps. For production, send these logs to backend for compliance.</div>
+      </div>
+    </div>
+
+    <!-- Right: Form -->
+    <div>
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px">
+          <div>
+            <div style="font-weight:800">Add / Edit Item</div>
+            <div class="muted">Fill required fields and click Save</div>
+          </div>
+          <div class="small muted" id="modeLabel">Mode: Add</div>
+        </div>
+
+        <form id="itemForm" onsubmit="return false;" autocomplete="off" novalidate>
+          <div class="row">
+            <div style="flex:1">
+              <label for="productName">Product name *</label>
+              <input id="productName" required />
+            </div>
+            <div style="width:150px">
+              <label for="sku">SKU *</label>
+              <input id="sku" required />
+              <div id="skuNote" class="sku-duplicate hidden">SKU already exists</div>
+            </div>
+          </div>
+
+          <div class="row">
+            <div style="flex:1">
+              <label for="category">Category *</label>
+              <input id="category" required placeholder="e.g., Electronics, Apparel" />
+            </div>
+            <div style="width:150px">
+              <label for="quantity">Quantity *</label>
+              <input id="quantity" type="number" min="0" required />
+            </div>
+          </div>
+
+          <div class="row">
+            <div style="flex:1">
+              <label for="supplier">Supplier</label>
+              <input id="supplier" placeholder="Supplier name or code" />
+            </div>
+            <div style="width:150px">
+              <label for="price">Price (₹)</label>
+              <input id="price" type="number" min="0" step="0.01" />
+            </div>
+          </div>
+
+          <div class="row">
+            <div style="flex:1">
+              <label for="location">Location</label>
+              <input id="location" placeholder="Warehouse A - Shelf 3" />
+            </div>
+            <div style="width:150px">
+              <label for="reorder">Reorder Level</label>
+              <input id="reorder" type="number" min="0" />
+            </div>
+          </div>
+
+          <div>
+            <label for="description">Description / Notes</label>
+            <textarea id="description" placeholder="Optional details"></textarea>
+          </div>
+
+          <div style="margin-top:10px; display:flex; gap:8px; align-items:center">
+            <button id="saveBtn" class="btn btn-primary">Save item</button>
+            <button id="resetBtn" class="btn btn-ghost" type="button">Reset form</button>
+            <button id="undoDelete" type="button" class="btn" title="Undo last delete">Undo Delete</button>
+          </div>
+
+          <div id="formToast" class="toast hidden"></div>
+        </form>
+
+        <div style="margin-top:12px" class="note">
+          Notes: SKU must be unique. For production, wire form to backend API endpoints (POST /inventory, PUT /inventory/{id}, DELETE /inventory/{id}) and persist audit logs server-side.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/*
+  Inventory Management - client side demo
+  - Uses localStorage keys: "inventory_items", "inventory_audit"
+  - Items structure: {id, name, sku, category, qty, supplier, price, location, reorder, description, createdAt, updatedAt}
+*/
+const LS_ITEMS = "inventory_items_v1";
+const LS_AUDIT = "inventory_audit_v1";
+
+let items = []; // in-memory
+let audit = [];
+let editingId = null;
+let lastDeleted = null;
+
+const el = id => document.getElementById(id);
+const inventoryTable = el("inventoryTable");
+const auditLog = el("auditLog");
+const countPill = el("countPill");
+const modeLabel = el("modeLabel");
+const skuNote = el("skuNote");
+const formToast = el("formToast");
+
+// form fields
+const productName = el("productName");
+const sku = el("sku");
+const category = el("category");
+const quantity = el("quantity");
+const supplier = el("supplier");
+const price = el("price");
+const locationField = el("location");
+const reorder = el("reorder");
+const description = el("description");
+
+function nowISO(){ return (new Date()).toISOString(); }
+
+function loadFromStorage(){
+  try{
+    items = JSON.parse(localStorage.getItem(LS_ITEMS) || "[]");
+  }catch(e){ items = []; }
+  try{
+    audit = JSON.parse(localStorage.getItem(LS_AUDIT) || "[]");
+  }catch(e){ audit = []; }
+}
+function saveToStorage(){
+  localStorage.setItem(LS_ITEMS, JSON.stringify(items));
+  localStorage.setItem(LS_AUDIT, JSON.stringify(audit));
+}
+
+function pushAudit(action, detail){
+  const entry = { ts: nowISO(), action, detail };
+  audit.unshift(entry);
+  if (audit.length>200) audit = audit.slice(0,200);
+  saveToStorage();
+  renderAudit();
+}
+
+function renderAudit(){
+  auditLog.innerHTML = audit.map(a => `<div style="margin-bottom:8px"><strong>${a.action}</strong> <span class="muted">• ${new Date(a.ts).toLocaleString()}</span><div class="small" style="margin-top:4px">${escapeHtml(a.detail)}</div></div>`).join("");
+}
+
+function escapeHtml(str){
+  if(!str) return "";
+  return str.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+}
+
+function renderTable(filterText=""){
+  const ft = filterText.trim().toLowerCase();
+  const rows = items.filter(it => {
+    if(!ft) return true;
+    return [it.name, it.sku, it.category, it.supplier, it.location].some(v => (v||"").toString().toLowerCase().includes(ft));
+  }).map(it => {
+    return `<tr>
+      <td>
+        <div style="font-weight:700">${escapeHtml(it.name)}</div>
+        <div class="small muted">${escapeHtml(it.category)}</div>
+      </td>
+      <td>${escapeHtml(it.sku)}</td>
+      <td>${it.qty ?? 0}</td>
+      <td>₹ ${it.price != null ? Number(it.price).toFixed(2) : "-"}</td>
+      <td>${escapeHtml(it.location)}</td>
+      <td>
+        <div class="actions">
+          <button class="btn" data-action="edit" data-id="${it.id}">Edit</button>
+          <button class="btn" data-action="delete" data-id="${it.id}" style="background:#fee2e2;border-radius:8px">Delete</button>
+        </div>
+      </td>
+    </tr>`;
+  }).join("");
+  inventoryTable.innerHTML = rows || `<tr><td colspan="6" class="muted">No items found</td></tr>`;
+  countPill.textContent = `${items.length} items`;
+  // attach event listeners
+  inventoryTable.querySelectorAll("button[data-action]").forEach(btn => {
+    btn.addEventListener("click", e => {
+      const id = btn.getAttribute("data-id");
+      const action = btn.getAttribute("data-action");
+      if(action==="edit") startEdit(id);
+      if(action==="delete") confirmDelete(id);
+    });
+  });
+}
+
+function showToast(msg, ok=true){
+  formToast.textContent = msg;
+  formToast.style.display = "block";
+  formToast.style.background = ok ? "rgba(22,163,74,0.08)" : "rgba(239,68,68,0.08)";
+  formToast.style.border = ok ? "1px solid rgba(22,163,74,0.15)" : "1px solid rgba(239,68,68,0.12)";
+  formToast.classList.remove("hidden");
+  setTimeout(()=> formToast.classList.add("hidden"), 2800);
+}
+
+function validateForm(isEditing=false){
+  if(!productName.value.trim()) { showToast("Product name required", false); productName.focus(); return false; }
+  if(!sku.value.trim()) { showToast("SKU required", false); sku.focus(); return false; }
+  if(!category.value.trim()) { showToast("Category required", false); category.focus(); return false; }
+  if(quantity.value === "" || quantity.value === null){ showToast("Quantity required", false); quantity.focus(); return false; }
+  if(Number(quantity.value) < 0){ showToast("Quantity cannot be negative", false); quantity.focus(); return false; }
+  // SKU uniqueness
+  const existing = items.find(it => it.sku.trim().toLowerCase() === sku.value.trim().toLowerCase());
+  if(existing && (!isEditing || existing.id !== editingId)){
+    showToast("SKU must be unique", false);
+    skuNote.classList.remove("hidden");
+    sku.focus();
+    return false;
+  }
+  skuNote.classList.add("hidden");
+  return true;
+}
+
+function clearForm(){
+  editingId = null;
+  modeLabel.textContent = "Mode: Add";
+  productName.value = ""; sku.value = ""; category.value = ""; quantity.value = 0;
+  supplier.value = ""; price.value = ""; locationField.value = ""; reorder.value = ""; description.value = "";
+  skuNote.classList.add("hidden");
+}
+
+function startEdit(id){
+  const it = items.find(x => x.id === id);
+  if(!it) return showToast("Item not found", false);
+  editingId = it.id;
+  productName.value = it.name; sku.value = it.sku; category.value = it.category;
+  quantity.value = it.qty != null ? it.qty : 0;
+  supplier.value = it.supplier || ""; price.value = it.price ?? ""; locationField.value = it.location || "";
+  reorder.value = it.reorder ?? ""; description.value = it.description || "";
+  modeLabel.textContent = "Mode: Edit";
+  window.scrollTo({ top:0, behavior:"smooth" });
+}
+
+function upsertItem(){
+  const isEditing = !!editingId;
+  if(!validateForm(isEditing)) return;
+  const payload = {
+    name: productName.value.trim(),
+    sku: sku.value.trim(),
+    category: category.value.trim(),
+    qty: Number(quantity.value),
+    supplier: supplier.value.trim(),
+    price: price.value === "" ? null : Number(price.value),
+    location: locationField.value.trim(),
+    reorder: reorder.value === "" ? null : Number(reorder.value),
+    description: description.value.trim(),
+  };
+  if(isEditing){
+    const idx = items.findIndex(x => x.id === editingId);
+    if(idx === -1) return showToast("Could not find item to update", false);
+    const old = {...items[idx]};
+    items[idx] = {
+      ...items[idx],
+      ...payload,
+      updatedAt: nowISO()
+    };
+    pushAudit("Update", `Updated SKU=${items[idx].sku}. Changed fields: ${diffFields(old, items[idx])}`);
+    saveToStorage();
+    renderTable(el("search").value);
+    clearForm();
+    showToast("Item updated");
+    return;
+  }
+  // new
+  const newItem = {
+    id: genId(),
+    ...payload,
+    createdAt: nowISO(),
+    updatedAt: null
+  };
+  items.unshift(newItem);
+  pushAudit("Add", `Added SKU=${newItem.sku}, Name=${newItem.name}`);
+  saveToStorage();
+  renderTable(el("search").value);
+  clearForm();
+  showToast("Item added");
+}
+
+function diffFields(oldObj, newObj){
+  const keys = Object.keys(newObj);
+  const changed = keys.filter(k => {
+    if(k==="updatedAt"||k==="createdAt"||k==="id") return false;
+    const a = oldObj[k] ?? null;
+    const b = newObj[k] ?? null;
+    return String(a) !== String(b);
+  });
+  return changed.length ? changed.join(", ") : "no significant change";
+}
+
+function genId(){ return Math.random().toString(36).slice(2,10) + Date.now().toString(36).slice(-4); }
+
+function confirmDelete(id){
+  const it = items.find(x => x.id === id);
+  if(!it) return;
+  if(!confirm(`Are you sure you want to delete "${it.name}" (SKU: ${it.sku})? This action cannot be undone.`)) return;
+  const idx = items.findIndex(x => x.id === id);
+  lastDeleted = items[idx];
+  items.splice(idx,1);
+  pushAudit("Delete", `Deleted SKU=${lastDeleted.sku}, Name=${lastDeleted.name}`);
+  saveToStorage();
+  renderTable(el("search").value);
+  showToast("Item deleted");
+}
+
+function undoLastDelete(){
+  if(!lastDeleted) return showToast("Nothing to undo", false);
+  items.unshift(lastDeleted);
+  pushAudit("Undo Delete", `Restored SKU=${lastDeleted.sku}, Name=${lastDeleted.name}`);
+  lastDeleted = null;
+  saveToStorage();
+  renderTable(el("search").value);
+  showToast("Delete undone");
+}
+
+function exportJSON(){
+  const payload = { items, audit, exportedAt: nowISO() };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `inventory-export-${(new Date()).toISOString().slice(0,19)}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+
+function importJSONFile(file){
+  const reader = new FileReader();
+  reader.onload = function(e){
+    try{
+      const parsed = JSON.parse(e.target.result);
+      if(!Array.isArray(parsed.items)) throw new Error("Invalid file: no items array");
+      // naive merge: append imported items but prevent SKU duplicates (skip duplicates)
+      let added = 0, skipped = 0;
+      parsed.items.forEach(it => {
+        if(!it.sku) return skipped++;
+        const exists = items.find(x => x.sku.trim().toLowerCase() === (it.sku||"").trim().toLowerCase());
+        if(exists){ skipped++; return; }
+        items.push({
+          id: it.id || genId(),
+          name: it.name || "",
+          sku: it.sku,
+          category: it.category || "",
+          qty: Number(it.qty) || 0,
+          supplier: it.supplier || "",
+          price: it.price ?? null,
+          location: it.location || "",
+          reorder: it.reorder ?? null,
+          description: it.description || "",
+          createdAt: it.createdAt || nowISO(),
+          updatedAt: it.updatedAt || null
+        });
+        added++;
+      });
+      pushAudit("Import", `Imported ${added} items (skipped ${skipped})`);
+      saveToStorage();
+      renderTable(el("search").value);
+      showToast(`Imported ${added} items (skipped ${skipped})`);
+    }catch(err){
+      alert("Import failed: " + (err.message || err));
+    }
+  };
+  reader.readAsText(file);
+}
+
+function init(){
+  loadFromStorage();
+  renderTable();
+  renderAudit();
+
+  // Wire events
+  el("saveBtn").addEventListener("click", upsertItem);
+  el("resetBtn").addEventListener("click", () => { clearForm(); showToast("Form reset"); });
+  el("undoDelete").addEventListener("click", undoLastDelete);
+  el("search").addEventListener("input", (e)=> renderTable(e.target.value));
+
+  sku.addEventListener("input", ()=>{
+    const val = sku.value.trim();
+    if(!val) { skuNote.classList.add("hidden"); return; }
+    const exists = items.find(it => it.sku.trim().toLowerCase() === val.toLowerCase());
+    if(exists && (!editingId || exists.id !== editingId)){
+      skuNote.classList.remove("hidden");
+    } else skuNote.classList.add("hidden");
+  });
+
+  el("clearAll").addEventListener("click", ()=>{
+    if(!confirm("Clear entire local inventory and audit logs? This cannot be undone.")) return;
+    localStorage.removeItem(LS_ITEMS);
+    localStorage.removeItem(LS_AUDIT);
+    items = []; audit = []; lastDeleted = null;
+    renderTable(); renderAudit();
+    showToast("Local data cleared");
+  });
+
+  el("exportBtn").addEventListener("click", exportJSON);
+  el("importBtn").addEventListener("click", ()=> el("importFile").click());
+  el("importFile").addEventListener("change", (ev)=>{
+    const f = ev.target.files[0];
+    if(f) importJSONFile(f);
+    ev.target.value = "";
+  });
+
+  // keyboard shortcut: Ctrl+S to save
+  window.addEventListener("keydown", (e)=>{
+    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="s"){
+      e.preventDefault();
+      upsertItem();
+    }
+  });
+}
+
+init();
+</script>
+</body>
+</html>
